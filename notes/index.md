@@ -6,6 +6,7 @@ This is the human-facing note index. Keep it concise and hierarchical.
 
 - [Agent Instructions](../AGENTS.md): repository-wide rules for agents and note hygiene.
 - [Vision](vision/index.md): product philosophy, conceptual model, vocabulary, source discussions, and open questions.
+- [Onboarding](onboarding/index.md): methodology gates for onboarding and new-world creation.
 
 ## Working Areas
 

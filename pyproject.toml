@@ -1,0 +1,43 @@
+[project]
+name = "mainline-alpha"
+version = "0.1.0"
+description = "Local-first project command center alpha."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "alembic>=1.13",
+    "apscheduler>=3.10",
+    "fastapi>=0.115",
+    "pydantic>=2.8",
+    "pydantic-settings>=2.4",
+    "psycopg[binary]>=3.2",
+    "sqlalchemy>=2.0",
+    "uvicorn[standard]>=0.30",
+]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.27",
+    "pytest>=8.2",
+    "pytest-asyncio>=0.23",
+    "ruff>=0.6",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["apps/api"]
+testpaths = ["apps/api/tests"]
+asyncio_mode = "auto"
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+
+[tool.uv]
+# Make `uv sync` install ALL dependency-groups by default.
+# Without this, plain `uv sync` removes packages outside the main + dev groups.
+# To exclude on demand: `uv sync --no-group <name>`.
+default-groups = ["dev"]
