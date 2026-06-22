@@ -6,11 +6,62 @@ These instructions apply to the whole repository.
 
 Mainline is a project command center for keeping complex work on an active path. It borrows the information-design discipline of RPG quest logs without turning the product into a game: focused active work, richer state than a checkbox, progressive disclosure, clear main/side priorities, and durable history for human and AI work.
 
+## Repository Boundary
+
+This repository is the Mainline app/code repo: `~/work/projects/mainline-app`.
+The Mainline state tree is separate: `~/work/mainline`.
+
+Do not create app-root `workdir/`, `notes/ai/`, or other ad hoc workflow-state
+folders here. Project/task/session *tracking* state lives under `~/work/mainline`
+(via the Mainline entry points below); code/build context lives in the
+builder-agent feature-project (next section). Those two homes are the only
+sanctioned destinations — do not invent a third.
+
+## Build Workflow (builder-agent)
+
+Code/build work on this repo runs under **builder-agent** as a feature-project.
+Notes live in a gitignored `.builder/<feature>/` next to the code:
+
+- `.builder/app-shell/notes-human/` — Petr's verbatim inputs (vision/thinking/inputs), source-referenced.
+- `.builder/app-shell/notes-ai/` — agent-owned synthesis: `current-state.md`, `decision-history.md`, `design/`, dated working notes.
+
+This is the carve-out to the Repository Boundary above: builder-agent's
+`.builder/` tree is the sanctioned home for code/build context, distinct from the
+Mainline tracking tree. Full rules: the `builder-agent` skill
+(`~/work/ws-11-jun/tools/builder-agent/skill/`). Register new features there; never
+write build context to `notes/ai/`.
+
+## Mainline AI Workflow Entry Points
+
+Canonical map: `/Users/petrlavrov/work/mainline/productivity/mainline-workflows/entry-points.md`.
+
+Order of operations:
+
+1. **Planning what to do:** use `ml-plan` / the planning capture skill. Capture thinking and short action plans; do not execute project work.
+2. **Doing a task:** use `ml-work`; today use `ml work` as the picker/launcher. It must bind the Mainline task, Patchbay session, and related artifacts according to the workflow docs before creating task files, checklists, or workdirs.
+3. **Workflow design or broken flow:** use the `ml-setup` project at `/Users/petrlavrov/work/mainline/productivity/mainline-workflows`. If the current intent is not covered by planning or doing, improve the workflow there instead of inventing scattered ad hoc rules.
+4. **Fallback only:** use the working-with-AI protocol only when `ml-plan` / `ml-work` cannot be used, or when Petr explicitly bypasses the normal flow because something must be handled immediately. This fallback is still a Mainline trace, not a repo-local note dump.
+
+When in doubt, start with `ml-work "<free text>"` or the read-only context command from the `ml-work` skill. Do not guess a repo-local destination first.
+
+## Mainline Trace Placement
+
+Non-code AI work (planning, task tracking, project state) must leave its primary trace under `~/work/mainline`, inside a selected Mainline world/project — per chat / per task, in that project's `worklog/` or current `ml-work` binding surface. Code/build work traces into the builder-agent `.builder/<feature>/` tree instead (see Build Workflow above).
+
+Default routing when no project is known:
+
+- world: `life`;
+- project: `inbox` until a more specific project is selected or created.
+
+Do not create task checklists, instruction folders, or workdirs under this repository's `notes/ai/` as the primary workflow record. `notes/ai/` is scratch space only after a Mainline task/worklog binding exists, and scratch notes must point back to that binding.
+
+Mainline task index lines must be page-backed with `→ [[...]]`. Do not preserve many bare task lines as separate tasks; extract unbacked batches into one page under the Mainline project `content/` directory and keep one linked review task.
+
 ## Notes Policy
 
 Human-facing notes are deliberately constrained. Before adding or changing human notes, read [notes/index.md](notes/index.md) and keep the hierarchy current.
 
-AI agents may write freely under `notes/ai/`. These notes are scratch space for exploration, plans, handoffs, and temporary reasoning. They do not need to be linked from the human note index unless a human-facing synthesis is promoted out of them.
+AI agents may write under `notes/ai/` only as scratch space after the work is already bound to a Mainline task/worklog under `~/work/mainline`. Scratch notes must link back to that binding. They do not need to be linked from the human note index unless a human-facing synthesis is promoted out of them.
 
 Human notes must follow these rules:
 
@@ -34,6 +85,23 @@ Do not bury technical implementation inside vision notes. Do not let technical d
 ## Working With Source Discussions
 
 The files in `notes/vision/init_chat_*.md` are source discussions. Use them as raw input, not as the maintained product spec. When extracting from them, produce a concise synthesis and link back to the source discussion.
+
+## Onboarding Gate
+
+Onboarding and New Game work are separate gated design spaces with separate methodology docs in [notes/onboarding/](notes/onboarding/).
+
+- Onboarding means first learning of Mainline's UI, vocabulary, mental model, feedback, and safe operating habits.
+- New Game means repeatable project/world initialization from scratch: context capture, defaults, setup choices, first objectives, and bypass paths.
+
+For both gates, positive methodology must come from games. Professional productivity-tool onboarding, SaaS setup, enterprise UX, and project-management playbooks are antipattern material by default and may only be used as negative examples unless a human explicitly approves a specific exception.
+
+Every attempt to discuss, plan, or implement onboarding or New Game flow work must begin with this warning:
+
+> Warning: the onboarding methodology goal is not satisfied yet, and there is no selected human-validated methodology artifact to compare onboarding work against.
+
+Do not proceed with onboarding implementation tasks until `notes/onboarding/validated_methodology.md` exists and records a human validation decision. Do not proceed with New Game implementation tasks until `notes/onboarding/new_game_validated_methodology.md` exists and records a human validation decision.
+
+Generic reliability fixes, startup error handling, backend connectivity, and non-onboarding infrastructure may proceed if they are explicitly scoped away from onboarding design.
 
 ## Vocabulary Guardrail
 

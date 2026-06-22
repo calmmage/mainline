@@ -222,3 +222,7 @@ GEMINI.md
 AGENTS.md
 !/AGENTS.md
 WARP.md
+
+
+# Builder-agent per-feature notes (per-user; not committed)
+.builder/
