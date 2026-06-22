@@ -23,6 +23,7 @@ from __future__ import annotations
 import json
 import os
 import shlex
+import shutil
 import stat
 import subprocess
 import sys
@@ -58,6 +59,16 @@ def _interactive_cmd(runner: Runner) -> str:
     return settings.codex_interactive_cmd if runner == "codex" else settings.claude_interactive_cmd
 
 
+def _resume_command(runner: Runner, session_id: str) -> str:
+    """How each runner resumes a recorded chat by id.
+
+    claude: ``claude --resume <id>``; codex: ``codex resume <id>`` (positional).
+    """
+    base = _interactive_cmd(runner)
+    flag = "resume" if runner == "codex" else "--resume"
+    return f"{base} {flag} {shlex.quote(session_id)}"
+
+
 def _write_launch_script(cwd: str, command: str) -> Path:
     """Write an executable script that runs `command` in `cwd`."""
     script = f"#!/bin/bash\ncd {shlex.quote(cwd)} || exit 1\nexec {command}\n"
@@ -67,6 +78,18 @@ def _write_launch_script(cwd: str, command: str) -> Path:
     path = Path(name)
     path.chmod(path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     return path
+
+
+# Linux terminal emulators to try, in order, each invoked as `<term> <flag> bash <script>`.
+_LINUX_TERMINALS: tuple[tuple[str, str], ...] = (
+    ("x-terminal-emulator", "-e"),  # Debian/Ubuntu alternatives symlink
+    ("gnome-terminal", "--"),
+    ("konsole", "-e"),
+    ("xfce4-terminal", "-x"),
+    ("alacritty", "-e"),
+    ("kitty", ""),
+    ("xterm", "-e"),
+)
 
 
 def _open_terminal(script: Path) -> None:
@@ -83,13 +106,35 @@ def _open_terminal(script: Path) -> None:
             check=True,
         )
         return
-    # Non-macOS fallback: best-effort detached launch (no interactive window).
+    if sys.platform.startswith("linux"):
+        for term, flag in _LINUX_TERMINALS:
+            if shutil.which(term) is None:
+                continue
+            args = [term, *([flag] if flag else []), "bash", str(script)]
+            subprocess.Popen(args)  # noqa: S603
+            return
+        # No terminal emulator found — fall through to the detached launch below.
+    # Last-resort fallback (no interactive window): run the script detached.
     subprocess.Popen(["bash", str(script)])  # noqa: S603
 
 
-def start_work(vision: Vision, *, runner: Runner = "claude") -> VisionSession:
+def _resolve_cwd(vision: Vision, cwd: str | None) -> str:
+    """Where to launch the chat: explicit override → vision's `repo` → $HOME.
+
+    The vision's optional frontmatter `repo:` points at the repo it concerns, so the
+    builder-agent chat opens there (like `claude` started from that dir) instead of $HOME.
+    """
+    for candidate in (cwd, vision.repo):
+        if candidate:
+            resolved = Path(candidate).expanduser()
+            if resolved.is_dir():
+                return str(resolved)
+    return str(Path.home())
+
+
+def start_work(vision: Vision, *, runner: Runner = "claude", cwd: str | None = None) -> VisionSession:
     """Open a builder-agent chat for the vision and record a pending session."""
-    cwd = str(Path.home())
+    cwd = _resolve_cwd(vision, cwd)
     prompt = build_first_message(vision)
     command = f"{_interactive_cmd(runner)} {shlex.quote(prompt)}"
     script = _write_launch_script(cwd, command)
@@ -107,7 +152,7 @@ def continue_work(session: VisionSession) -> None:
     """Re-open a terminal resuming the recorded chat."""
     if not session.session_id:
         raise ValueError("session has no chat id to resume")
-    command = f"{_interactive_cmd(session.runner)} --resume {shlex.quote(session.session_id)}"
+    command = _resume_command(session.runner, session.session_id)
     script = _write_launch_script(session.cwd, command)
     _open_terminal(script)
 
@@ -115,7 +160,29 @@ def continue_work(session: VisionSession) -> None:
 # --- on-disk discovery -------------------------------------------------------
 
 
-def _first_user_text(jsonl_path: Path) -> str | None:
+# Codex prepends AGENTS.md + an environment_context block before the real first user
+# prompt, so the marker is not in the very first message — scan the opening N records.
+_CODEX_SCAN_LINES = 200
+
+
+def _recent_candidates(root: Path, pattern: str, *, since: datetime) -> list[Path]:
+    """Transcript files under `root` touched within the match window of a launch."""
+    if not root.is_dir():
+        return []
+    cutoff = (since - timedelta(seconds=30)).timestamp()
+    candidates: list[tuple[float, Path]] = []
+    for path in root.rglob(pattern):
+        try:
+            mtime = path.stat().st_mtime
+        except OSError:
+            continue
+        if mtime < cutoff or datetime.fromtimestamp(mtime, tz=UTC) - since > _MATCH_WINDOW:
+            continue
+        candidates.append((mtime, path))
+    return [path for _, path in sorted(candidates, reverse=True)]
+
+
+def _claude_first_user_text(jsonl_path: Path) -> str | None:
     """The first real user message text in a claude transcript, or None."""
     try:
         with jsonl_path.open(errors="replace") as handle:
@@ -145,26 +212,73 @@ def _first_user_text(jsonl_path: Path) -> str | None:
     return None
 
 
-def _find_session_id(marker: str, *, since: datetime) -> str | None:
-    """Newest transcript whose first user message contains `marker`."""
+def _find_claude_session_id(marker: str, *, since: datetime) -> str | None:
+    """Newest claude transcript whose first user message contains `marker`.
+
+    The session id is the transcript filename stem (a uuid).
+    """
     projects_dir = get_settings().claude_projects_dir.expanduser()
-    if not projects_dir.is_dir():
-        return None
-    cutoff = (since - timedelta(seconds=30)).timestamp()
-    candidates = []
-    for path in projects_dir.rglob("*.jsonl"):
-        try:
-            mtime = path.stat().st_mtime
-        except OSError:
-            continue
-        if mtime < cutoff or datetime.fromtimestamp(mtime, tz=UTC) - since > _MATCH_WINDOW:
-            continue
-        candidates.append((mtime, path))
-    for _, path in sorted(candidates, reverse=True):
-        text = _first_user_text(path)
+    for path in _recent_candidates(projects_dir, "*.jsonl", since=since):
+        text = _claude_first_user_text(path)
         if text and marker in text:
             return path.stem
     return None
+
+
+def _codex_session_id_if_marked(jsonl_path: Path, marker: str) -> str | None:
+    """A codex rollout's session id if one of its opening user messages has `marker`.
+
+    Codex stores `{timestamp, type, payload}` records; `session_meta.payload.id` is the
+    resumable session uuid, and user prompts are `message` payloads with `role == user`
+    and a list of `{type, text}` content blocks.
+    """
+    session_id: str | None = None
+    try:
+        with jsonl_path.open(errors="replace") as handle:
+            for index, line in enumerate(handle):
+                if index >= _CODEX_SCAN_LINES:
+                    break
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    record = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                payload = record.get("payload", {})
+                if record.get("type") == "session_meta":
+                    session_id = payload.get("id") or session_id
+                    continue
+                if payload.get("type") == "message" and payload.get("role") == "user":
+                    content = payload.get("content")
+                    if isinstance(content, list):
+                        text = "\n".join(
+                            block.get("text", "")
+                            for block in content
+                            if isinstance(block, dict)
+                        )
+                        if marker in text:
+                            return session_id
+    except OSError:
+        return None
+    return None
+
+
+def _find_codex_session_id(marker: str, *, since: datetime) -> str | None:
+    """Newest codex rollout whose opening prompt contains `marker`."""
+    sessions_dir = get_settings().codex_sessions_dir.expanduser()
+    for path in _recent_candidates(sessions_dir, "rollout-*.jsonl", since=since):
+        session_id = _codex_session_id_if_marked(path, marker)
+        if session_id:
+            return session_id
+    return None
+
+
+def _find_session_id(runner: Runner, marker: str, *, since: datetime) -> str | None:
+    """Discover the on-disk chat id for a launched session, per runner."""
+    if runner == "codex":
+        return _find_codex_session_id(marker, since=since)
+    return _find_claude_session_id(marker, since=since)
 
 
 def reconcile_sessions() -> int:
@@ -173,14 +287,16 @@ def reconcile_sessions() -> int:
     for session in vision_sessions.list_sessions():
         if session.status != "pending":
             continue
-        session_id = _find_session_id(_marker(session.vision_id), since=session.started_at)
+        session_id = _find_session_id(
+            session.runner, _marker(session.vision_id), since=session.started_at
+        )
         if not session_id:
             continue
         vision_sessions.update_session(
             session.id,
             status="linked",
             session_id=session_id,
-            resume_command=f"{get_settings().claude_interactive_cmd} --resume {session_id}",
+            resume_command=_resume_command(session.runner, session_id),
             linked_at=datetime.now(UTC),
         )
         linked += 1

@@ -76,10 +76,15 @@ def list_sessions() -> list[VisionSession]:
 
 def latest_for(vision_id: str) -> VisionSession | None:
     """The most recently started session for a vision, if any."""
+    matches = list_for(vision_id)
+    return matches[0] if matches else None
+
+
+def list_for(vision_id: str) -> list[VisionSession]:
+    """All sessions ever launched for a vision, newest first."""
     matches = [s for s in _load_raw() if s.vision_id == vision_id]
-    if not matches:
-        return None
-    return max(matches, key=lambda s: s.started_at)
+    matches.sort(key=lambda s: s.started_at, reverse=True)
+    return matches
 
 
 def record_launch(

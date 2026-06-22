@@ -15,11 +15,14 @@ def vault(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     vault_dir = tmp_path / "obsidian"
     sessions_file = tmp_path / "vision_sessions.json"
     claude_dir = tmp_path / "claude_projects"
+    codex_dir = tmp_path / "codex_sessions"
     vault_dir.mkdir()
     claude_dir.mkdir()
+    codex_dir.mkdir()
     monkeypatch.setenv("MAINLINE_OBSIDIAN_VAULT_PATH", str(vault_dir))
     monkeypatch.setenv("MAINLINE_VISION_SESSIONS_PATH", str(sessions_file))
     monkeypatch.setenv("MAINLINE_CLAUDE_PROJECTS_DIR", str(claude_dir))
+    monkeypatch.setenv("MAINLINE_CODEX_SESSIONS_DIR", str(codex_dir))
     get_settings.cache_clear()
     yield vault_dir
     get_settings.cache_clear()
@@ -96,3 +99,101 @@ def test_start_work_records_pending_and_reconcile_links_session(
     assert refreshed.status == "linked"
     assert refreshed.session_id == "the-chat-id-1234"
     assert refreshed.resume_command == "claude --resume the-chat-id-1234"
+
+
+def test_reconcile_links_codex_session_from_rollout(
+    vault: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (vault / "v.md").write_text("---\ntype: vision\n---\nbuild the thing\n")
+
+    from mainline_api import vision_launch
+    from mainline_api.vision_sessions import latest_for
+    from mainline_api.visions import scan_visions
+
+    monkeypatch.setattr(vision_launch, "_open_terminal", lambda script: None)
+
+    vision = scan_visions()[0]
+    session = vision_launch.start_work(vision, runner="codex")
+    assert session.status == "pending"
+
+    # Codex rollout: session_meta carries the id; the marker lives in a later user
+    # message (codex prepends AGENTS.md + environment_context first).
+    codex_dir = get_settings().codex_sessions_dir
+    rollout = codex_dir / "2026" / "06" / "22" / "rollout-2026-06-22T20-00-00-cdx-id.jsonl"
+    rollout.parent.mkdir(parents=True)
+    rollout.write_text(
+        json.dumps({"type": "session_meta", "payload": {"id": "codex-uuid-9999"}})
+        + "\n"
+        + json.dumps(
+            {
+                "type": "response_item",
+                "payload": {
+                    "type": "message",
+                    "role": "user",
+                    "content": [{"type": "text", "text": "# AGENTS.md instructions\n"}],
+                },
+            }
+        )
+        + "\n"
+        + json.dumps(
+            {
+                "type": "response_item",
+                "payload": {
+                    "type": "message",
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": vision_launch.build_first_message(vision)}
+                    ],
+                },
+            }
+        )
+        + "\n"
+    )
+
+    assert vision_launch.reconcile_sessions() == 1
+    refreshed = latest_for(vision.id)
+    assert refreshed is not None
+    assert refreshed.status == "linked"
+    assert refreshed.session_id == "codex-uuid-9999"
+    assert refreshed.resume_command == "codex resume codex-uuid-9999"
+
+
+def test_start_work_launches_in_vision_repo(vault: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo = vault.parent / "some-repo"
+    repo.mkdir()
+    (vault / "v.md").write_text(f"---\ntype: vision\nrepo: {repo}\n---\nwork here\n")
+
+    from mainline_api import vision_launch
+    from mainline_api.visions import scan_visions
+
+    captured: dict[str, str] = {}
+
+    def fake_script(cwd: str, command: str) -> Path:
+        captured["cwd"] = cwd
+        return Path("/tmp/noop.sh")
+
+    monkeypatch.setattr(vision_launch, "_write_launch_script", fake_script)
+    monkeypatch.setattr(vision_launch, "_open_terminal", lambda script: None)
+
+    vision = scan_visions()[0]
+    assert vision.repo == str(repo)
+    session = vision_launch.start_work(vision, runner="claude")
+    assert captured["cwd"] == str(repo)
+    assert session.cwd == str(repo)
+
+
+def test_list_for_returns_history_newest_first(vault: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (vault / "v.md").write_text("---\ntype: vision\n---\nbuild\n")
+
+    from mainline_api import vision_launch
+    from mainline_api.vision_sessions import list_for
+    from mainline_api.visions import scan_visions
+
+    monkeypatch.setattr(vision_launch, "_open_terminal", lambda script: None)
+
+    vision = scan_visions()[0]
+    first = vision_launch.start_work(vision, runner="claude")
+    second = vision_launch.start_work(vision, runner="claude")
+
+    history = list_for(vision.id)
+    assert [s.id for s in history] == [second.id, first.id]

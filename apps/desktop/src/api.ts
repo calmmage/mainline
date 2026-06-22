@@ -86,6 +86,8 @@ export const api = {
     }),
   visions: () => request<Vision[]>("/visions"),
   vision: (visionId: string) => request<Vision>(`/visions/${visionId}`),
+  visionSessions: (visionId: string) =>
+    request<VisionSession[]>(`/visions/${visionId}/sessions`),
   startVisionWork: (visionId: string, runner: "claude" | "codex" = "claude") =>
     request<VisionSession>(`/visions/${visionId}/start-work`, {
       method: "POST",

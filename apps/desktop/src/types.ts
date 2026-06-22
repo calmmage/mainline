@@ -146,6 +146,7 @@ export interface Vision {
   type?: string | null;
   season?: string | null;
   project?: string | null;
+  repo?: string | null;
   excerpt: string;
   body?: string | null;
   mtime: string;

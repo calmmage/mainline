@@ -31,6 +31,9 @@ class Vision(BaseModel):
     type: str | None = None
     season: str | None = None
     project: str | None = None
+    # Optional frontmatter `repo:` — the repo/dir this vision concerns. When set (and it
+    # exists on disk) the builder-agent chat is launched there instead of $HOME.
+    repo: str | None = None
     excerpt: str = ""
     body: str | None = None  # populated only in the single-vision view
     mtime: datetime
@@ -79,6 +82,7 @@ def _build(path: Path, *, include_body: bool) -> Vision | None:
         type=meta.get("type"),
         season=meta.get("season"),
         project=meta.get("project"),
+        repo=meta.get("repo"),
         excerpt=body_stripped[:EXCERPT_LEN],
         body=body_stripped if include_body else None,
         mtime=datetime.fromtimestamp(path.stat().st_mtime, tz=UTC),

@@ -24,17 +24,21 @@ class Settings(BaseSettings):
     vision_sessions_path: Path = (
         Path.home() / "calmmage" / "tools" / "data" / "mainline_vision_sessions.json"
     )
-    # Where claude writes session transcripts, scanned to discover the chat id on disk.
+    # Where claude/codex write session transcripts, scanned to discover the chat id on
+    # disk. claude: ~/.claude/projects/**/<uuid>.jsonl; codex: rollout-*.jsonl files
+    # under ~/.codex/sessions/YYYY/MM/DD/ whose session_meta payload carries the id.
     claude_projects_dir: Path = Path.home() / ".claude" / "projects"
+    codex_sessions_dir: Path = Path.home() / ".codex" / "sessions"
     # Interactive (NOT headless `-p`) launch commands for "start work in ai chat".
     claude_interactive_cmd: str = "claude"
     codex_interactive_cmd: str = "codex"
     # Dev origins (vite) + packaged Tauri webview origins (tauri://localhost on macOS,
-    # https://tauri.localhost on Windows/Linux). Without the tauri:// origin the built
-    # .app's fetches are blocked by CORS even though the API is reachable.
+    # https://tauri.localhost on Windows/Linux) + the Obsidian desktop renderer origin
+    # (app://obsidian.md) so the Calmmage plugin's Visions tab can call this API.
+    # (The plugin uses Obsidian's requestUrl, which bypasses CORS, but allow it anyway.)
     allowed_origins: str = (
         "http://localhost:1420,http://127.0.0.1:1420,http://localhost:5173,"
-        "tauri://localhost,https://tauri.localhost"
+        "tauri://localhost,https://tauri.localhost,app://obsidian.md"
     )
 
     @property

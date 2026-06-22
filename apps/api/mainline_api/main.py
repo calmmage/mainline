@@ -52,7 +52,7 @@ from mainline_api.services import (
 )
 from mainline_api.settings import get_settings
 from mainline_api.vision_launch import continue_work, reconcile_sessions, start_work
-from mainline_api.vision_sessions import VisionSession, latest_for
+from mainline_api.vision_sessions import VisionSession, latest_for, list_for
 from mainline_api.visions import Vision, get_vision, scan_visions
 
 SessionDep = Annotated[Session, Depends(get_session)]
@@ -60,6 +60,9 @@ SessionDep = Annotated[Session, Depends(get_session)]
 
 class StartVisionWork(BaseModel):
     runner: str = "claude"
+    # Optional override for where the chat launches; falls back to the vision's `repo`
+    # frontmatter, then $HOME (see vision_launch._resolve_cwd).
+    cwd: str | None = None
 
 
 def create_app() -> FastAPI:
@@ -192,6 +195,12 @@ def create_app() -> FastAPI:
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
+    @app.get("/visions/{vision_id}/sessions", response_model=list[VisionSession])
+    def get_vision_sessions(vision_id: str):
+        # Full launch history for a vision (newest first), for the detail pane.
+        reconcile_sessions()
+        return list_for(vision_id)
+
     @app.post("/visions/{vision_id}/start-work", response_model=VisionSession, status_code=201)
     def post_start_vision_work(vision_id: str, payload: StartVisionWork):
         try:
@@ -199,7 +208,7 @@ def create_app() -> FastAPI:
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         runner = "codex" if payload.runner == "codex" else "claude"
-        return start_work(vision, runner=runner)
+        return start_work(vision, runner=runner, cwd=payload.cwd)
 
     @app.post("/visions/{vision_id}/continue", response_model=VisionSession)
     def post_continue_vision_work(vision_id: str):
