@@ -111,3 +111,32 @@ def get_vision(vision_id: str, *, include_body: bool = True) -> Vision:
         if vision.id == vision_id:
             return vision
     raise KeyError(vision_id)
+
+
+def _frontmatter_block(text: str) -> str:
+    """The raw leading `---\\n…\\n---\\n` header, or '' if the note has none.
+
+    Returned verbatim so a body edit never rewrites the human's frontmatter.
+    """
+    lines = text.splitlines(keepends=True)
+    if not lines or lines[0].strip() != "---":
+        return ""
+    for index in range(1, len(lines)):
+        if lines[index].strip() == "---":
+            header = "".join(lines[: index + 1])
+            return header if header.endswith("\n") else header + "\n"
+    return ""
+
+
+def save_vision_body(vision_id: str, body: str) -> Vision:
+    """Overwrite a vision note's body, preserving its frontmatter verbatim.
+
+    This is the human editing their own note through the app (the editor's
+    auto-save) — NOT an agent writing the vault. Only the body below the
+    frontmatter fence is replaced.
+    """
+    vision = get_vision(vision_id, include_body=True)
+    path = Path(vision.path)
+    header = _frontmatter_block(path.read_text(errors="replace"))
+    path.write_text(f"{header}{body.rstrip()}\n")
+    return get_vision(vision_id, include_body=True)

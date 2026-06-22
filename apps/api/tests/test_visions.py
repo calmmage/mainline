@@ -182,6 +182,37 @@ def test_start_work_launches_in_vision_repo(vault: Path, monkeypatch: pytest.Mon
     assert session.cwd == str(repo)
 
 
+def test_save_vision_body_preserves_frontmatter(vault: Path) -> None:
+    note = vault / "v.md"
+    note.write_text("---\ntype: vision\nseason: 2026-06-22\n---\nold body line\n")
+
+    from mainline_api.visions import save_vision_body, scan_visions
+
+    vision = scan_visions()[0]
+    updated = save_vision_body(vision.id, "new body\nsecond line")
+
+    on_disk = note.read_text()
+    assert on_disk.startswith("---\ntype: vision\nseason: 2026-06-22\n---\n")
+    assert "new body\nsecond line" in on_disk
+    assert "old body line" not in on_disk
+    assert updated.body == "new body\nsecond line"
+    # Id is path-derived, so it is unchanged by a body edit.
+    assert updated.id == vision.id
+
+
+def test_obsidian_uri_uses_enclosing_vault(vault: Path) -> None:
+    # Put a `.obsidian` marker at the vault parent so the note resolves to that vault.
+    (vault.parent / ".obsidian").mkdir()
+    (vault / "v.md").write_text("---\ntype: vision\n---\nhi\n")
+
+    from mainline_api.vision_launch import obsidian_uri
+    from mainline_api.visions import scan_visions
+
+    uri = obsidian_uri(scan_visions()[0])
+    assert uri.startswith(f"obsidian://open?vault={vault.parent.name}&file=")
+    assert uri.endswith("obsidian/v.md")
+
+
 def test_list_for_returns_history_newest_first(vault: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     (vault / "v.md").write_text("---\ntype: vision\n---\nbuild\n")
 

@@ -38,6 +38,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     const body = await response.text();
     throw new Error(`${response.status} ${response.statusText}: ${body}`);
   }
+  if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
 }
 
@@ -88,6 +89,10 @@ export const api = {
   vision: (visionId: string) => request<Vision>(`/visions/${visionId}`),
   visionSessions: (visionId: string) =>
     request<VisionSession[]>(`/visions/${visionId}/sessions`),
+  saveVisionBody: (visionId: string, body: string) =>
+    request<Vision>(`/visions/${visionId}`, { method: "PUT", body: JSON.stringify({ body }) }),
+  openVisionInObsidian: (visionId: string) =>
+    request<void>(`/visions/${visionId}/open-in-obsidian`, { method: "POST" }),
   startVisionWork: (visionId: string, runner: "claude" | "codex" = "claude") =>
     request<VisionSession>(`/visions/${visionId}/start-work`, {
       method: "POST",

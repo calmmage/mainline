@@ -30,6 +30,7 @@ import sys
 import tempfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from urllib.parse import quote
 
 from mainline_api import vision_sessions
 from mainline_api.settings import get_settings
@@ -146,6 +147,32 @@ def start_work(vision: Vision, *, runner: Runner = "claude", cwd: str | None = N
         runner=runner,
         cwd=cwd,
     )
+
+
+def obsidian_uri(vision: Vision) -> str:
+    """A deep link Obsidian opens natively.
+
+    Prefer the documented `vault`+`file` form (resolved by walking up to the enclosing
+    `.obsidian` vault), falling back to the absolute `path` form.
+    """
+    path = Path(vision.path)
+    for parent in path.parents:
+        if (parent / ".obsidian").is_dir():
+            vault = quote(parent.name)
+            file = quote(str(path.relative_to(parent)))
+            return f"obsidian://open?vault={vault}&file={file}"
+    return f"obsidian://open?path={quote(vision.path)}"
+
+
+def open_in_obsidian(vision: Vision) -> None:
+    """Hand the vision's obsidian:// URI to the OS protocol handler."""
+    uri = obsidian_uri(vision)
+    if sys.platform == "darwin":
+        subprocess.run(["open", uri], check=True)
+    elif sys.platform.startswith("linux"):
+        subprocess.run(["xdg-open", uri], check=True)  # noqa: S607
+    else:  # windows
+        subprocess.run(["cmd", "/c", "start", "", uri], check=True)  # noqa: S607
 
 
 def continue_work(session: VisionSession) -> None:

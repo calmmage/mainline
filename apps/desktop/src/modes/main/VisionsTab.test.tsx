@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Vision } from "../../types";
@@ -20,40 +20,74 @@ const VISION: Vision = {
   session: null
 };
 
-/** Route the three endpoints the tab calls: list, single (body), sessions history. */
+/** Route the endpoints the tab calls; returns the fetch mock for call assertions. */
 function mockApi() {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (url: string | URL) => {
-      const u = String(url);
-      let payload: unknown = [];
-      if (u.endsWith("/sessions")) payload = [];
-      else if (/\/visions\/[^/]+$/.test(u)) payload = { ...VISION, body: "the full body" };
-      else if (u.endsWith("/visions")) payload = [VISION];
-      return { ok: true, json: async () => payload } as Response;
-    })
-  );
+  const fetchMock = vi.fn(async (url: string | URL, init?: RequestInit) => {
+    const u = String(url);
+    const method = init?.method ?? "GET";
+    let payload: unknown = [];
+    let status = 200;
+    if (u.endsWith("/open-in-obsidian")) status = 204;
+    else if (u.endsWith("/sessions")) payload = [];
+    else if (/\/visions\/[^/]+$/.test(u) && method === "PUT")
+      payload = { ...VISION, body: "edited body" };
+    else if (/\/visions\/[^/]+$/.test(u)) payload = { ...VISION, body: "the full body" };
+    else if (u.endsWith("/visions")) payload = [VISION];
+    return { ok: true, status, json: async () => payload } as Response;
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
 }
 
 describe("VisionsTab", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it("lists visions, then opens the selected one in the detail pane", async () => {
+  it("lists visions, then opens the selected one in an editable detail pane", async () => {
     mockApi();
     render(<VisionsTab />);
 
-    // Master list shows the title; detail actions are hidden until a vision is selected.
     const row = await screen.findByText("View visions in Mainline app");
     expect(screen.queryByRole("button", { name: /start work/i })).not.toBeInTheDocument();
 
     fireEvent.click(row);
 
-    // Detail pane: rel_path, Start work, Open in Obsidian; no Continue (no linked chat).
     expect(await screen.findByText(/inbox\/View visions in Mainline app\.md/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /start work/i })).toBeInTheDocument();
-    const obsidian = screen.getByRole("link", { name: /open in obsidian/i });
-    expect(obsidian).toHaveAttribute("href", expect.stringContaining("obsidian://open?path="));
-    expect(screen.queryByRole("button", { name: /continue/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /open in obsidian/i })).toBeInTheDocument();
+    // The body is an editable textarea seeded with the loaded body.
+    const editor = (await screen.findByDisplayValue("the full body")) as HTMLTextAreaElement;
+    expect(editor.tagName).toBe("TEXTAREA");
+  });
+
+  it("auto-saves the body on blur (PUT)", async () => {
+    const fetchMock = mockApi();
+    render(<VisionsTab />);
+    fireEvent.click(await screen.findByText("View visions in Mainline app"));
+    const editor = await screen.findByDisplayValue("the full body");
+
+    fireEvent.change(editor, { target: { value: "new content" } });
+    fireEvent.blur(editor);
+
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringMatching(/\/visions\/260807712dfb$/),
+        expect.objectContaining({ method: "PUT", body: JSON.stringify({ body: "new content" }) })
+      )
+    );
+  });
+
+  it("opens in Obsidian via the backend", async () => {
+    const fetchMock = mockApi();
+    render(<VisionsTab />);
+    fireEvent.click(await screen.findByText("View visions in Mainline app"));
+    fireEvent.click(await screen.findByRole("button", { name: /open in obsidian/i }));
+
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringMatching(/\/visions\/260807712dfb\/open-in-obsidian$/),
+        expect.objectContaining({ method: "POST" })
+      )
+    );
   });
 
   describe("offline", () => {

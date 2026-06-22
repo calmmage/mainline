@@ -19,11 +19,6 @@ function dayKey(vision: Vision): string {
   return vision.mtime.slice(0, 10);
 }
 
-/** Absolute-path deep link Obsidian opens natively (no vault-name guessing). */
-function obsidianUri(vision: Vision): string {
-  return `obsidian://open?path=${encodeURIComponent(vision.path)}`;
-}
-
 function StatusBadge({ session }: { session?: VisionSession | null }) {
   if (!session) return null;
   if (session.status === "linked" && session.session_id) {
@@ -68,6 +63,67 @@ function VisionRow({
   );
 }
 
+/** Editable note body. Mounts once the body has loaded (keyed by vision) so its draft
+ *  starts correct; auto-saves on blur (focus change) when dirty. */
+function BodyEditor({
+  initial,
+  onSave
+}: {
+  initial: string;
+  onSave: (body: string) => Promise<string>;
+}) {
+  const [draft, setDraft] = useState(initial);
+  const [saving, setSaving] = useState(false);
+  const [justSaved, setJustSaved] = useState(false);
+  const [saveError, setSaveError] = useState(false);
+  const dirty = draft !== initial;
+
+  const save = async () => {
+    if (!dirty || saving) return;
+    setSaving(true);
+    setSaveError(false);
+    try {
+      const saved = await onSave(draft);
+      setDraft(saved);
+      setJustSaved(true);
+    } catch {
+      setSaveError(true);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const status = saving
+    ? "saving…"
+    : saveError
+      ? "save failed"
+      : dirty
+        ? "unsaved — blur to save"
+        : justSaved
+          ? "saved"
+          : "";
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-1">
+      <textarea
+        value={draft}
+        spellCheck={false}
+        onChange={(event) => {
+          setDraft(event.target.value);
+          setJustSaved(false);
+        }}
+        onBlur={() => void save()}
+        className="min-h-0 flex-1 resize-none rounded-lg border border-line bg-panel2 p-3 font-mono text-xs leading-relaxed text-slate-200 outline-none focus:border-accent/50"
+      />
+      <div
+        className={`h-3 text-right text-[10px] ${saveError ? "text-red-300" : "text-slate-500"}`}
+      >
+        {status}
+      </div>
+    </div>
+  );
+}
+
 function DetailPane({
   vision,
   body,
@@ -75,7 +131,9 @@ function DetailPane({
   loading,
   busy,
   onStart,
-  onContinue
+  onContinue,
+  onSave,
+  onOpenObsidian
 }: {
   vision: Vision;
   body: string | null;
@@ -84,6 +142,8 @@ function DetailPane({
   busy: boolean;
   onStart: (vision: Vision) => void;
   onContinue: (vision: Vision) => void;
+  onSave: (vision: Vision, body: string) => Promise<string>;
+  onOpenObsidian: (vision: Vision) => void;
 }) {
   const linked = vision.session?.status === "linked" && vision.session.session_id;
   return (
@@ -123,25 +183,27 @@ function DetailPane({
             Continue
           </button>
         )}
-        <a
+        <button
           className="flex items-center gap-1.5 rounded-lg border border-line bg-panel px-3 py-1.5 text-xs text-slate-200 hover:bg-panel2"
-          href={obsidianUri(vision)}
+          onClick={() => onOpenObsidian(vision)}
           title="Open this note in Obsidian"
         >
           <ExternalLink size={13} />
           Open in Obsidian
-        </a>
+        </button>
       </div>
 
-      <div className="min-h-0 flex-1 rounded-lg border border-line bg-panel2 p-3">
-        {loading && !body ? (
-          <p className="text-xs text-slate-500">Loading…</p>
-        ) : (
-          <pre className="whitespace-pre-wrap break-words font-sans text-xs text-slate-300">
-            {body ?? vision.excerpt}
-          </pre>
-        )}
-      </div>
+      {loading && body === null ? (
+        <div className="min-h-0 flex-1 rounded-lg border border-line bg-panel2 p-3 text-xs text-slate-500">
+          Loading…
+        </div>
+      ) : (
+        <BodyEditor
+          key={vision.id}
+          initial={body ?? vision.excerpt}
+          onSave={(draft) => onSave(vision, draft)}
+        />
+      )}
 
       {sessions.length > 0 && (
         <div className="flex flex-col gap-1">
@@ -280,6 +342,25 @@ export function VisionsTab() {
     }
   };
 
+  // Editor auto-save (on blur). Returns the canonical saved body so the editor resyncs.
+  const onSave = async (vision: Vision, draft: string): Promise<string> => {
+    setError(null);
+    const saved = await api.saveVisionBody(vision.id, draft);
+    const savedBody = saved.body ?? draft;
+    setBody(savedBody);
+    setVisions((prev) => prev.map((v) => (v.id === vision.id ? { ...v, excerpt: saved.excerpt } : v)));
+    return savedBody;
+  };
+
+  const onOpenObsidian = async (vision: Vision) => {
+    setError(null);
+    try {
+      await api.openVisionInObsidian(vision.id);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught));
+    }
+  };
+
   return (
     <section className="flex h-full w-full flex-col">
       <header className="flex items-center justify-between border-b border-line px-5 py-3">
@@ -360,6 +441,8 @@ export function VisionsTab() {
               busy={busyId === selected.id}
               onStart={onStart}
               onContinue={onContinue}
+              onSave={onSave}
+              onOpenObsidian={onOpenObsidian}
             />
           ) : (
             <div className="flex h-full flex-col items-center justify-center gap-2 text-sm text-slate-600">
