@@ -17,7 +17,25 @@ class Settings(BaseSettings):
     desired_features_path: Path = Path.home() / "calmmage" / "tools" / "data" / "desired_features.json"
     codex_cmd: str = "codex exec --full-auto"
     claude_cmd: str = "claude --dangerously-skip-permissions -p"
-    allowed_origins: str = "http://localhost:1420,http://127.0.0.1:1420,http://localhost:5173"
+    # --- Visions tab: read obsidian vision notes + launch/resume builder-agent chats ---
+    # Whole obsidian vault is scanned for notes with frontmatter `type: vision`.
+    obsidian_vault_path: Path = Path.home() / "work" / "mainline" / "obsidian"
+    # JSON store mapping a vision to its launched AI chat (the "save chat id" data model).
+    vision_sessions_path: Path = (
+        Path.home() / "calmmage" / "tools" / "data" / "mainline_vision_sessions.json"
+    )
+    # Where claude writes session transcripts, scanned to discover the chat id on disk.
+    claude_projects_dir: Path = Path.home() / ".claude" / "projects"
+    # Interactive (NOT headless `-p`) launch commands for "start work in ai chat".
+    claude_interactive_cmd: str = "claude"
+    codex_interactive_cmd: str = "codex"
+    # Dev origins (vite) + packaged Tauri webview origins (tauri://localhost on macOS,
+    # https://tauri.localhost on Windows/Linux). Without the tauri:// origin the built
+    # .app's fetches are blocked by CORS even though the API is reachable.
+    allowed_origins: str = (
+        "http://localhost:1420,http://127.0.0.1:1420,http://localhost:5173,"
+        "tauri://localhost,https://tauri.localhost"
+    )
 
     @property
     def allowed_origin_list(self) -> list[str]:

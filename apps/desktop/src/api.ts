@@ -5,10 +5,12 @@ import type {
   MainlineNode,
   Run,
   RunDetail,
+  Vision,
+  VisionSession,
   World
 } from "./types";
 
-export const API_BASE = import.meta.env.VITE_MAINLINE_API_URL ?? "http://127.0.0.1:8765";
+export const API_BASE = import.meta.env.VITE_MAINLINE_API_URL ?? "http://127.0.0.1:8770";
 
 export class ApiUnavailableError extends Error {
   readonly apiBase: string;
@@ -81,5 +83,14 @@ export const api = {
     request<DesiredFeature>(`/desired-features/${featureId}`, {
       method: "PATCH",
       body: JSON.stringify(body)
-    })
+    }),
+  visions: () => request<Vision[]>("/visions"),
+  vision: (visionId: string) => request<Vision>(`/visions/${visionId}`),
+  startVisionWork: (visionId: string, runner: "claude" | "codex" = "claude") =>
+    request<VisionSession>(`/visions/${visionId}/start-work`, {
+      method: "POST",
+      body: JSON.stringify({ runner })
+    }),
+  continueVisionWork: (visionId: string) =>
+    request<VisionSession>(`/visions/${visionId}/continue`, { method: "POST" })
 };

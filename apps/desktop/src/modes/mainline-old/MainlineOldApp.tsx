@@ -250,7 +250,7 @@ function ApiOfflinePanel({
         </div>
         <div>
           <small>Start API</small>
-          <code>uv run uvicorn mainline_api.main:app --app-dir apps/api --reload --port 8765</code>
+          <code>uv run uvicorn mainline_api.main:app --app-dir apps/api --reload --port 8770</code>
         </div>
       </div>
       <div className="button-row">

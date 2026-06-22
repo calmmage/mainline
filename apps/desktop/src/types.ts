@@ -124,6 +124,35 @@ export interface DesiredFeature {
   updated_at: string;
 }
 
+export interface VisionSession {
+  id: string;
+  vision_id: string;
+  vision_path: string;
+  vision_title: string;
+  runner: "claude" | "codex";
+  cwd: string;
+  status: "pending" | "linked" | "failed";
+  session_id?: string | null;
+  resume_command?: string | null;
+  started_at: string;
+  linked_at?: string | null;
+}
+
+export interface Vision {
+  id: string;
+  path: string;
+  rel_path: string;
+  title: string;
+  type?: string | null;
+  season?: string | null;
+  project?: string | null;
+  excerpt: string;
+  body?: string | null;
+  mtime: string;
+  /** Latest launched chat for this vision, if any. */
+  session?: VisionSession | null;
+}
+
 export interface ChronologyEvent {
   id: string;
   run_id: string;

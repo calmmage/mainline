@@ -8,6 +8,7 @@ from typing import Annotated
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from mainline_api.agent_runner import execute_agent_run
@@ -50,8 +51,15 @@ from mainline_api.services import (
     run_automation_now,
 )
 from mainline_api.settings import get_settings
+from mainline_api.vision_launch import continue_work, reconcile_sessions, start_work
+from mainline_api.vision_sessions import VisionSession, latest_for
+from mainline_api.visions import Vision, get_vision, scan_visions
 
 SessionDep = Annotated[Session, Depends(get_session)]
+
+
+class StartVisionWork(BaseModel):
+    runner: str = "claude"
 
 
 def create_app() -> FastAPI:
@@ -169,6 +177,38 @@ def create_app() -> FastAPI:
             return patch_feature(feature_id, payload)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.get("/visions", response_model=list[Vision])
+    def get_visions():
+        # Link any pending chats to a session id discovered on disk, then list.
+        reconcile_sessions()
+        return scan_visions()
+
+    @app.get("/visions/{vision_id}", response_model=Vision)
+    def get_single_vision(vision_id: str):
+        reconcile_sessions()
+        try:
+            return get_vision(vision_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.post("/visions/{vision_id}/start-work", response_model=VisionSession, status_code=201)
+    def post_start_vision_work(vision_id: str, payload: StartVisionWork):
+        try:
+            vision = get_vision(vision_id, include_body=False)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        runner = "codex" if payload.runner == "codex" else "claude"
+        return start_work(vision, runner=runner)
+
+    @app.post("/visions/{vision_id}/continue", response_model=VisionSession)
+    def post_continue_vision_work(vision_id: str):
+        reconcile_sessions()
+        session = latest_for(vision_id)
+        if session is None or not session.session_id:
+            raise HTTPException(status_code=404, detail="no linked chat to continue")
+        continue_work(session)
+        return session
 
     return app
 

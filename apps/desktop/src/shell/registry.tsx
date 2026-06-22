@@ -2,7 +2,7 @@ import { FlaskConical, Home } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { DesiredFeaturesApp } from "../modes/desired-features/DesiredFeaturesApp";
-import { MainPlaceholder } from "../modes/main/MainPlaceholder";
+import { MainApp } from "../modes/main/MainApp";
 import { MainlineOldApp } from "../modes/mainline-old/MainlineOldApp";
 
 /**
@@ -34,7 +34,7 @@ export type NavItem =
 export const MAIN_MODE: AppMode = {
   id: "main",
   label: "Main",
-  render: () => <MainPlaceholder />
+  render: () => <MainApp />
 };
 
 export const MAINLINE_OLD_MODE: AppMode = {

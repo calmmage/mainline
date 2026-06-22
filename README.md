@@ -11,14 +11,22 @@ Mainline is a local project command center for keeping complex work on the activ
 
 ## Local Setup
 
+The installed `.app` **starts its own backend** on launch: it runs `docker compose up` for
+Postgres and spawns the FastAPI server (`apps/api`) on `http://127.0.0.1:8770`, then stops the
+server when the app quits. Docker Desktop must be installed and running. Backend logs go to
+`/tmp/mainline-backend.log`. The app finds the repo at `~/work/projects/mainline-app` (override
+with `MAINLINE_REPO_DIR`).
+
+To run the backend manually (e.g. for development):
+
 ```shell
 docker compose -f infra/docker-compose.yml up -d
-uv run uvicorn mainline_api.main:app --app-dir apps/api --reload --port 8765
+uv run uvicorn mainline_api.main:app --app-dir apps/api --reload --port 8770
 ```
 
-The desktop app expects the API at `http://127.0.0.1:8765` by default. The alpha `.app` bundle does not start the backend as a sidecar yet, so start Postgres and FastAPI before launching the desktop shell.
-
-If the app opens to an API offline screen, leave the desktop app open, start the two services above from the repository root, then click **Retry connection**.
+The desktop app expects the API at `http://127.0.0.1:8770` by default (override with
+`VITE_MAINLINE_API_URL`). If the app opens to an API offline screen it retries automatically;
+ensure Docker is running.
 
 For local desktop development:
 

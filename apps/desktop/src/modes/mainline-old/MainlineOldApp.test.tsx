@@ -19,7 +19,7 @@ describe("MainlineOldApp startup", () => {
     expect(await screen.findByRole("heading", { name: "Mainline API is offline" })).toBeInTheDocument();
     expect(screen.getByText("docker compose -f infra/docker-compose.yml up -d")).toBeInTheDocument();
     expect(
-      screen.getByText("uv run uvicorn mainline_api.main:app --app-dir apps/api --reload --port 8765")
+      screen.getByText("uv run uvicorn mainline_api.main:app --app-dir apps/api --reload --port 8770")
     ).toBeInTheDocument();
   });
 });
